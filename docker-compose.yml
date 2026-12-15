@@ -1,0 +1,60 @@
+name: ${WENDAO_COMPOSE_PROJECT:-wendao-web2api}
+
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        GO_VERSION: ${WENDAO_GO_VERSION:-1.24}
+        VERSION: ${WENDAO_VERSION:-0.4.0}
+    image: ${WENDAO_IMAGE:-wendao-web2api}:${WENDAO_VERSION:-0.4.0}
+    container_name: ${WENDAO_CONTAINER_NAME:-wendao-web2api}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    ports:
+      - "${WENDAO_BIND_ADDRESS:-127.0.0.1}:${WENDAO_HOST_PORT:-8787}:8787"
+    volumes:
+      - wendao_config:/app/config
+    environment:
+      WENDAO_CONFIG_DIR: /app/config
+      WENDAO_HOST: 0.0.0.0
+      WENDAO_PORT: 8787
+      WENDAO_AUTO_OPEN_BROWSER: "false"
+      WENDAO_PUBLIC_MODEL: ${WENDAO_PUBLIC_MODEL:-wendao}
+      WENDAO_ENABLE_CRITIQUE: ${WENDAO_ENABLE_CRITIQUE:-false}
+      WENDAO_INCLUDE_REASONING: ${WENDAO_INCLUDE_REASONING:-false}
+      WENDAO_TIMEOUT_SECONDS: ${WENDAO_TIMEOUT_SECONDS:-600}
+      WENDAO_AUTH_CHECK_SECONDS: ${WENDAO_AUTH_CHECK_SECONDS:-900}
+      WENDAO_QR_POLL_SECONDS: ${WENDAO_QR_POLL_SECONDS:-2}
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY:-}
+      WENDAO_CACHE_KEY: ${WENDAO_CACHE_KEY:-}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - --show-error
+        - http://127.0.0.1:8787/healthz
+      interval: 30s
+      timeout: 3s
+      start_period: 15s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  wendao_config:
+    name: ${WENDAO_CONFIG_VOLUME:-wendao-web2api-config}

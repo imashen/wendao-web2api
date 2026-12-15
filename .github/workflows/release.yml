@@ -1,0 +1,112 @@
+name: Build release binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.goos }}-${{ matrix.goarch }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: windows
+            goarch: amd64
+            archive: zip
+          - goos: linux
+            goarch: amd64
+            archive: tar.gz
+          - goos: linux
+            goarch: arm64
+            archive: tar.gz
+    steps:
+      - name: Download tagged source
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="${RUNNER_TEMP}/source.tar.gz"
+          # GitHub-hosted git does not yet support SHA-256 repositories.
+          # Download the tag archive directly instead of using actions/checkout.
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/${GITHUB_REF_NAME}.tar.gz" \
+            --output "${archive}"
+          tar -xzf "${archive}" --strip-components=1 -C "${GITHUB_WORKSPACE}"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          package_name="wendao-web2api-${{ matrix.goos }}-${{ matrix.goarch }}"
+          package_dir="dist/${package_name}"
+          binary_name="wendao-web2api"
+          if [[ "${{ matrix.goos }}" == "windows" ]]; then
+            binary_name="${binary_name}.exe"
+          fi
+
+          mkdir -p "${package_dir}"
+          CGO_ENABLED=0 GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" \
+            go build \
+              -trimpath \
+              -buildvcs=false \
+              -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" \
+              -o "${package_dir}/${binary_name}" .
+
+          cp README.md DISCLAIMER.md LICENSE "${package_dir}/"
+          if [[ "${{ matrix.archive }}" == "zip" ]]; then
+            (cd dist && zip -qr "${package_name}.zip" "${package_name}")
+          else
+            (cd dist && tar -czf "${package_name}.tar.gz" "${package_name}")
+          fi
+          rm -rf "${package_dir}"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum ./*.zip ./*.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: WenDao Web2API ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt

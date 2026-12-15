@@ -1,0 +1,7 @@
+.env
+*.log
+coverage.out
+auth.json
+*.tmp
+config/*
+!config/.gitkeep
