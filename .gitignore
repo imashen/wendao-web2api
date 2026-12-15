@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.env
+*.log
+
+# Runtime credentials are stored under LocalAppData by default.
+auth.json
+data/
+config/*
+!config/.gitkeep
